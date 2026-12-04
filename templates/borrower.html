@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="borrower-share-origin" content="{{ borrower_share_origin }}">
+  <title>LoanBridge - Apply</title>
+  <link rel="stylesheet" href="/static/borrower/style.css">
+</head>
+<body>
+  <header><h1>LoanBridge</h1><span id="appid"></span></header>
+  <main>
+    <section>
+      <h2>Private application link</h2>
+      <p class="muted">Only share this link with someone you trust. It gives access to this application.</p>
+      <button type="button" class="outline" id="copyLink">Copy private link</button>
+      <small id="linkStatus" class="upload-status"></small>
+      <label id="phoneLinkContainer" hidden>Phone-ready link<input id="phoneLink" type="url" readonly></label>
+    </section>
+
+    <section>
+      <h2>Your details</h2>
+      <label>Full name (as on National ID)<input id="name" autocomplete="name"></label>
+      <label>Phone number<input id="phone" type="tel" autocomplete="tel"></label>
+      <label>National ID number (NIN)<input id="nin" autocapitalize="characters" placeholder="CM12345678ABCD"></label>
+    </section>
+
+    <section>
+      <h2>Income</h2>
+      <label>Employment
+        <select id="emp">
+          <option value="salaried">Salaried</option>
+          <option value="self" selected>Self-employed / trader</option>
+          <option value="farmer">Farmer</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+      <label>Monthly income (UGX)<input id="income" type="number" inputmode="numeric" min="0"></label>
+      <label>Existing monthly loan repayments (UGX)<input id="debt" type="number" inputmode="numeric" min="0"></label>
+      <label>Average monthly mobile money inflow (UGX)<input id="momo" type="number" inputmode="numeric" min="0"></label>
+    </section>
+
+    <section>
+      <h2>Loan</h2>
+      <label>Amount (UGX)<input id="amount" type="number" inputmode="numeric" min="0"></label>
+      <label>Repayment period (months)<input id="tenure" type="number" inputmode="numeric" min="1" value="12"></label>
+      <label>Purpose
+        <select id="purpose">
+          <option>Business stock</option><option>School fees</option>
+          <option>Farming inputs</option><option>Medical</option><option>Other</option>
+        </select>
+      </label>
+    </section>
+
+    <section>
+      <h2>Identity photos</h2>
+      <div class="pair">
+        <div>
+          <button type="button" class="outline" id="bid">Photo of ID</button>
+          <img id="pid" alt=""><small id="qid"></small>
+        </div>
+        <div>
+          <button type="button" class="outline" id="bselfie">Selfie holding ID</button>
+          <img id="pselfie" alt=""><small id="qselfie"></small>
+        </div>
+      </div>
+      <input type="file" id="fid" accept="image/*" capture="environment" hidden>
+      <input type="file" id="fselfie" accept="image/*" capture="user" hidden>
+    </section>
+
+    <section>
+      <h2>Guarantors</h2>
+      <p class="muted">Add two guarantors. Upload an ID copy and a photo of each person holding that ID.</p>
+      <div class="guarantor">
+        <h3>Guarantor 1</h3>
+        <label>Full name<input id="g1_name" autocomplete="name" data-guarantor-field></label>
+        <label>Phone number<input id="g1_phone" type="tel" autocomplete="tel" data-guarantor-field></label>
+        <label>National ID number<input id="g1_nin" autocapitalize="characters" data-guarantor-field></label>
+        <label>ID copy<input type="file" id="g1_id" accept="image/jpeg,image/png,image/webp"></label>
+        <small id="status_g1_id" class="upload-status">No ID copy uploaded</small>
+        <a id="view_g1_id" class="attachment-link" hidden target="_blank" rel="noopener">View uploaded ID copy</a>
+        <label>Photo holding the ID<input type="file" id="g1_holding" accept="image/jpeg,image/png,image/webp" capture="user"></label>
+        <small id="status_g1_holding" class="upload-status">No holding photo uploaded</small>
+        <a id="view_g1_holding" class="attachment-link" hidden target="_blank" rel="noopener">View uploaded holding photo</a>
+      </div>
+      <div class="guarantor">
+        <h3>Guarantor 2</h3>
+        <label>Full name<input id="g2_name" autocomplete="name" data-guarantor-field></label>
+        <label>Phone number<input id="g2_phone" type="tel" autocomplete="tel" data-guarantor-field></label>
+        <label>National ID number<input id="g2_nin" autocapitalize="characters" data-guarantor-field></label>
+        <label>ID copy<input type="file" id="g2_id" accept="image/jpeg,image/png,image/webp"></label>
+        <small id="status_g2_id" class="upload-status">No ID copy uploaded</small>
+        <a id="view_g2_id" class="attachment-link" hidden target="_blank" rel="noopener">View uploaded ID copy</a>
+        <label>Photo holding the ID<input type="file" id="g2_holding" accept="image/jpeg,image/png,image/webp" capture="user"></label>
+        <small id="status_g2_holding" class="upload-status">No holding photo uploaded</small>
+        <a id="view_g2_holding" class="attachment-link" hidden target="_blank" rel="noopener">View uploaded holding photo</a>
+      </div>
+    </section>
+
+    <section>
+      <h2>LC1 letter</h2>
+      <label>Attach LC1 letter (image or PDF)
+        <input type="file" id="lc1_letter" accept="image/jpeg,image/png,image/webp,application/pdf">
+      </label>
+      <small id="status_lc1_letter" class="upload-status">No LC1 letter uploaded</small>
+      <a id="view_lc1_letter" class="attachment-link" hidden target="_blank" rel="noopener">View uploaded LC1 letter</a>
+    </section>
+
+    <section>
+      <h2>Location</h2>
+      <label>Village / parish / district<input id="place"></label>
+      <button type="button" class="green" id="gps">Share live location</button>
+      <p id="gm" class="muted"></p>
+    </section>
+
+    <p id="err" class="error"></p>
+    <button type="button" class="main" id="sub">Submit application</button>
+    <div id="stat"></div>
+  </main>
+
+  <div id="cam" hidden>
+    <video id="vid" playsinline autoplay muted></video>
+    <div class="camrow">
+      <button type="button" class="outline" id="camx">Cancel</button>
+      <button type="button" class="main" id="snap">Take photo</button>
+    </div>
+  </div>
+
+  <script src="/static/borrower/app.js"></script>
+</body>
+</html>

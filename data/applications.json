@@ -1,0 +1,47 @@
+{
+  "AK0YDP": {
+    "id": "AK0YDP",
+    "createdAt": 1794826002746,
+    "status": "approved",
+    "name": "KERRWE IVAN PAUL",
+    "phone": "0772918147",
+    "nin": "CM03001108CTVL",
+    "emp": "salaried",
+    "income": 750000,
+    "debt": 0,
+    "momo": 300000,
+    "amount": 2000000,
+    "tenure": 12,
+    "purpose": "Other",
+    "place": "kampala",
+    "updatedAt": 1794838033228,
+    "idTs": 1794826340711,
+    "idQ": 1224.0,
+    "selfieTs": 1794826354721,
+    "selfieQ": 1994.0,
+    "loc": {
+      "la": 0.33442560136601573,
+      "lo": 32.60130091490539,
+      "ac": 76,
+      "t": 1794826437556
+    },
+    "trail": [
+      [
+        0.3344276670836636,
+        32.60133920134803
+      ]
+    ],
+    "live": true,
+    "note": "missing details",
+    "decidedAt": 1794838033228
+  },
+  "23AE9B8B78": {
+    "id": "23AE9B8B78",
+    "createdAt": 1794836263724,
+    "updatedAt": 1794837911864,
+    "status": "rejected",
+    "tokenHash": "529f04f42802b0bf1ef136718b00d65685c12e4f20d53e2854dfa5afc90fa357",
+    "note": "",
+    "decidedAt": 1794837911864
+  }
+}
