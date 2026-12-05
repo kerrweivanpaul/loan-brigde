@@ -27,6 +27,8 @@ BASE = Path(__file__).resolve().parent
 APP_ENV = os.environ.get('LOANBRIDGE_ENV', 'development').strip().lower()
 if APP_ENV not in ('development', 'production'):
     raise RuntimeError('LOANBRIDGE_ENV must be development or production')
+IS_VERCEL = bool(os.environ.get('VERCEL'))
+IS_SERVERLESS = IS_VERCEL
 
 PUBLIC_URL_VALUE = os.environ.get('LOANBRIDGE_PUBLIC_URL', '').strip()
 PUBLIC_URL = ''
@@ -58,23 +60,46 @@ elif APP_ENV == 'production':
 
 def configured_directory(variable, default):
     value = os.environ.get(variable)
-    if APP_ENV == 'production' and not value:
+    if APP_ENV == 'production' and not IS_SERVERLESS and not value:
         raise RuntimeError(f'{variable} is required in production')
     path = Path(value).expanduser() if value else default
-    if APP_ENV == 'production' and not path.is_absolute():
+    if APP_ENV == 'production' and not IS_SERVERLESS and not path.is_absolute():
         raise RuntimeError(f'{variable} must be an absolute path in production')
     path = path.resolve()
+    if IS_SERVERLESS:
+        temporary_root = Path('/tmp').resolve()
+        if path != temporary_root and temporary_root not in path.parents:
+            raise RuntimeError(
+                f'{variable} must point inside /tmp in a Vercel serverless deployment'
+            )
     if APP_ENV == 'production' and (path == BASE or BASE in path.parents):
         raise RuntimeError(f'{variable} must be outside the application directory')
     return path
 
 
-DATA = configured_directory('LOANBRIDGE_DATA_DIR', BASE / 'data')
+if IS_SERVERLESS:
+    if os.environ.get('LOANBRIDGE_ALLOW_EPHEMERAL_STORAGE') != '1':
+        raise RuntimeError(
+            'Serverless deployment requires persistent external storage. '
+            'Set LOANBRIDGE_ALLOW_EPHEMERAL_STORAGE=1 only for a disposable demo.'
+        )
+    DATA = configured_directory(
+        'LOANBRIDGE_DATA_DIR',
+        Path('/tmp') / 'loanbridge-data',
+    )
+else:
+    DATA = configured_directory('LOANBRIDGE_DATA_DIR', BASE / 'data')
 UPLOADS = DATA / 'uploads'
 DB_FILE = DATA / 'applications.json'
-DEFAULT_STATE_DIR = Path(os.environ.get(
-    'LOCALAPPDATA', str(Path.home() / '.local' / 'share'))) / 'LoanBridge'
-CERT_DIR = configured_directory('LOANBRIDGE_STATE_DIR', DEFAULT_STATE_DIR)
+if IS_SERVERLESS:
+    CERT_DIR = configured_directory(
+        'LOANBRIDGE_STATE_DIR',
+        Path('/tmp') / 'loanbridge-state',
+    )
+else:
+    DEFAULT_STATE_DIR = Path(os.environ.get(
+        'LOCALAPPDATA', str(Path.home() / '.local' / 'share'))) / 'LoanBridge'
+    CERT_DIR = configured_directory('LOANBRIDGE_STATE_DIR', DEFAULT_STATE_DIR)
 AUTH_FILE = CERT_DIR / 'lender-auth.json'
 SECRET_KEY_FILE = CERT_DIR / 'flask-secret.key'
 if APP_ENV == 'production' and (
@@ -101,6 +126,11 @@ ensure_private_directory(UPLOADS)
 ensure_private_directory(CERT_DIR)
 if not DB_FILE.exists():
     DB_FILE.write_text('{}')
+if IS_SERVERLESS:
+    print(
+        'WARNING: LoanBridge is using /tmp only. Application records, uploads, '
+        'and local state are ephemeral and may be lost after a cold start.'
+    )
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024
@@ -120,6 +150,17 @@ if PROXY_HOPS:
 
 def load_secret_key():
     ensure_private_directory(CERT_DIR)
+    configured_key = os.environ.get('LOANBRIDGE_SECRET_KEY', '').strip()
+    if configured_key:
+        try:
+            key = bytes.fromhex(configured_key)
+        except ValueError:
+            key = configured_key.encode('utf-8')
+        if len(key) != 32:
+            raise RuntimeError(
+                'LOANBRIDGE_SECRET_KEY must be a 32-byte value or 64 hexadecimal characters'
+            )
+        return key
     if not SECRET_KEY_FILE.exists():
         SECRET_KEY_FILE.write_bytes(secrets.token_bytes(32))
     key = SECRET_KEY_FILE.read_bytes()
@@ -251,6 +292,19 @@ def login_is_limited(remote_addr):
 def record_login_failure(remote_addr):
     with login_attempt_lock:
         login_attempts.setdefault(remote_addr, []).append(time.monotonic())
+
+
+def lender_auth_configured():
+    return bool(os.environ.get('LOANBRIDGE_LENDER_PASSWORD_HASH', '').strip()) or AUTH_FILE.exists()
+
+
+def lender_password_hash():
+    configured_hash = os.environ.get('LOANBRIDGE_LENDER_PASSWORD_HASH', '').strip()
+    if configured_hash:
+        return configured_hash
+    if AUTH_FILE.exists():
+        return json.loads(AUTH_FILE.read_text()).get('password_hash', '')
+    return ''
 
 
 def clean_guarantors(value):
@@ -390,7 +444,7 @@ def borrower_current():
 def lender_setup():
     if not local_setup_allowed():
         abort(404)
-    if AUTH_FILE.exists():
+    if lender_auth_configured():
         return redirect(url_for('lender_login'))
     return render_template('lender_setup.html')
 
@@ -408,7 +462,7 @@ def lender_setup_submit():
     if password != confirmation:
         return render_template('lender_setup.html', error='The passwords do not match.'), 400
     with lock:
-        if AUTH_FILE.exists():
+        if lender_auth_configured():
             return redirect(url_for('lender_login'))
         AUTH_FILE.write_text(json.dumps({'password_hash': generate_password_hash(password)}))
     session.clear()
@@ -417,10 +471,14 @@ def lender_setup_submit():
 
 @app.get('/lender/login')
 def lender_login():
-    if not AUTH_FILE.exists():
-        if not local_setup_allowed():
-            abort(404)
-        return redirect(url_for('lender_setup'))
+    if not lender_auth_configured():
+        if local_setup_allowed():
+            return redirect(url_for('lender_setup'))
+        return render_template(
+            'lender_login.html',
+            error='Lender access is not configured. Configure the lender password from the server terminal.',
+            setup_required=True,
+        ), 503
     if is_lender():
         return redirect(url_for('lender_page'))
     return render_template('lender_login.html')
@@ -428,12 +486,18 @@ def lender_login():
 
 @app.post('/lender/login')
 def lender_login_submit():
-    if not AUTH_FILE.exists():
-        abort(404)
+    if not lender_auth_configured():
+        if local_setup_allowed():
+            abort(404)
+        return render_template(
+            'lender_login.html',
+            error='Lender access is not configured. Configure the lender password from the server terminal.',
+            setup_required=True,
+        ), 503
     remote_addr = request.remote_addr or ''
     if login_is_limited(remote_addr):
         return render_template('lender_login.html', error='Too many attempts. Try again in 15 minutes.'), 429
-    password_hash = json.loads(AUTH_FILE.read_text()).get('password_hash', '')
+    password_hash = lender_password_hash()
     if not check_password_hash(password_hash, request.form.get('password', '')):
         record_login_failure(remote_addr)
         return render_template('lender_login.html', error='Incorrect password.'), 401
@@ -455,10 +519,10 @@ def lender_logout():
 
 @app.get('/lender')
 def lender_page():
-    if not AUTH_FILE.exists():
-        if not local_setup_allowed():
-            abort(404)
-        return redirect(url_for('lender_setup'))
+    if not lender_auth_configured():
+        if local_setup_allowed():
+            return redirect(url_for('lender_setup'))
+        return redirect(url_for('lender_login'))
     if not is_lender():
         return redirect(url_for('lender_login'))
     return render_template('lender.html')
@@ -776,7 +840,7 @@ if __name__ == '__main__':
     app.config['LAN_IP'] = ip
     cert, key = ensure_cert(ip)
     print(f'Lender (this PC):  https://127.0.0.1:{APP_PORT}/lender')
-    if not AUTH_FILE.exists():
+    if not lender_auth_configured():
         print(f'First-time lender password setup:  https://127.0.0.1:{APP_PORT}/lender/setup')
     borrower_origin = PUBLIC_URL or f'https://{ip}:{APP_PORT}'
     print(f'Borrower (phone):  {borrower_origin}/borrower')
